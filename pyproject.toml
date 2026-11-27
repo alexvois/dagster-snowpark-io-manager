@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77,<85"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dagster-snowpark-iomanager"
+version = "0.1.0"
+description = "A local reference IO manager for Dagster assets backed by Snowpark DataFrames"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "dagster>=1.13.31,<1.14",
+    "snowflake-snowpark-python[localtest]>=1.58.0,<1.59",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9.2.0,<9.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["snowflake: integration test that requires a live Snowflake profile"]
