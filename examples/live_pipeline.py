@@ -3,7 +3,12 @@
 import argparse
 
 from dagster_snowpark_iomanager import live_snowpark_session
-from examples.local_pipeline import run_demo
+from examples.local_pipeline import demo_definitions, run_demo
+
+
+defs = demo_definitions(
+    live_snowpark_session.configured({"connection_name": {"env": "SNOWPARK_CONNECTION_NAME"}})
+)
 
 
 def main() -> None:

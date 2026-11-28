@@ -8,6 +8,7 @@ from dagster import (
     InputContext,
     IOManager,
     OutputContext,
+    StringSource,
     io_manager,
     resource,
 )
@@ -63,7 +64,7 @@ def snowpark_io_manager(context: InitResourceContext) -> SnowparkIOManager:
     return SnowparkIOManager(context.resources.snowpark_session)
 
 
-@resource(config_schema={"connection_name": str})
+@resource(config_schema={"connection_name": StringSource})
 def live_snowpark_session(context: InitResourceContext) -> Iterator[Session]:
     """Open a named Snowflake connection and close it at resource teardown."""
     session = Session.builder.config(

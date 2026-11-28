@@ -19,6 +19,24 @@ The demo materializes `PEOPLE` and `SELECTED_PEOPLE`. An asset check reads both
 tables before resource teardown and verifies that the first contains Alice,
 Bob, and Carol, and the second contains Bob and Carol.
 
+## Dagster UI
+
+From the repository root, activate the Python environment where you installed
+`.[dev]`. This command is the same on macOS, Windows, and Linux:
+
+```sh
+dagster dev -m examples.local_pipeline
+```
+
+Open [Dagster UI](http://localhost:3000), go to **Assets**, and open the
+asset graph. It shows `people` upstream of `selected_people`. Select both
+assets and choose **Materialize selected**. The local Snowpark tables exist
+only for that run, so launch both assets and their check together.
+
+After the run, open each asset's materialization event to see the
+`table_name` metadata. Open **Checks** on `selected_people` to see the
+`expected_table_rows` result and the rows it verified.
+
 ## How it works
 
 Dagster's `snowpark_session` resource creates one local Snowpark session for
@@ -44,7 +62,7 @@ transactions, database or schema routing, raw SQL, and other DataFrame types
 are outside this example's scope. The local demo requires in-process execution
 and has no cross-run storage.
 
-Tested on macOS with Python 3.12.13, Dagster 1.13.31, Snowpark Python 1.58.0,
+Tested on macOS with Python 3.12.13, Dagster 1.13.29 and 1.13.31, Snowpark Python 1.58.0,
 and pytest 9.2.0.
 
 ## Optional live Snowflake test
@@ -88,6 +106,29 @@ python -m examples.live_pipeline snowpark_demo --overwrite-demo-tables
 A successful run materializes both
 assets through the custom IOManager, and reads back both tables to verify
 their rows.
+
+To launch the live code location, stop the local dev server and set
+`SNOWPARK_CONNECTION_NAME` to your named profile before starting Dagster.
+Use a scratch schema because UI materialization overwrites the same two
+demo tables as the live CLI.
+
+On macOS and Linux:
+
+```sh
+export SNOWPARK_CONNECTION_NAME=snowpark_demo
+dagster dev -m examples.live_pipeline
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:SNOWPARK_CONNECTION_NAME = "snowpark_demo"
+dagster dev -m examples.live_pipeline
+```
+
+Follow the same steps in the UI to materialize both assets. If the connector
+prompts for OAuth sign-in, complete it in the browser when the run starts.
+Run Dagster on the machine where you can complete that sign-in.
 
 For an automated integration test using the same profile, run:
 

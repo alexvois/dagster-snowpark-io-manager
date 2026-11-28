@@ -1,6 +1,14 @@
 """Materialize and validate two Snowpark assets in a single local run."""
 
-from dagster import AssetCheckResult, ResourceDefinition, ResourceParam, asset, asset_check, materialize
+from dagster import (
+    AssetCheckResult,
+    Definitions,
+    ResourceDefinition,
+    ResourceParam,
+    asset,
+    asset_check,
+    in_process_executor,
+)
 from snowflake.snowpark import DataFrame, Session
 from snowflake.snowpark.functions import col
 
@@ -37,12 +45,22 @@ def expected_table_rows(snowpark_session: ResourceParam[Session]) -> AssetCheckR
     )
 
 
+def demo_definitions(session_resource: ResourceDefinition) -> Definitions:
+    """Register the demo assets and bind them to one Snowpark session resource."""
+    return Definitions(
+        assets=[people, selected_people],
+        asset_checks=[expected_table_rows],
+        resources={"snowpark_session": session_resource, "io_manager": snowpark_io_manager},
+        executor=in_process_executor,
+    )
+
+
+defs = demo_definitions(local_snowpark_session)
+
+
 def run_demo(session_resource: ResourceDefinition = local_snowpark_session) -> None:
     """Run the assets and table check in process with one shared session."""
-    materialize(
-        [people, selected_people, expected_table_rows],
-        resources={"snowpark_session": session_resource, "io_manager": snowpark_io_manager},
-    )
+    demo_definitions(session_resource).resolve_implicit_global_asset_job_def().execute_in_process()
 
 
 if __name__ == "__main__":
