@@ -2,8 +2,8 @@
 
 A small reference project that materializes Dagster assets as Snowpark Python
 tables and loads those tables into downstream assets as Snowpark DataFrames.
-The example and tests use Snowpark Local Testing and run offline without
-Snowflake credentials.
+The local demo and default test suite run offline with Snowpark Local Testing.
+The live demo and opt-in integration test use a named Snowflake connection.
 
 ## Quick start
 
@@ -14,6 +14,10 @@ python -m pip install -e '.[dev]'
 python -m examples.local_pipeline
 python -m pytest -q
 ```
+
+If Make is available, use `make install`, `make demo`, and `make test` for the
+same commands. The Makefile uses `.venv/bin/python` when available, or
+`python` from your active environment.
 
 The demo materializes `PEOPLE` and `SELECTED_PEOPLE`. An asset check reads both
 tables before resource teardown and verifies that the first contains Alice,
@@ -130,10 +134,19 @@ Follow the same steps in the UI to materialize both assets. If the connector
 prompts for OAuth sign-in, complete it in the browser when the run starts.
 Run Dagster on the machine where you can complete that sign-in.
 
-For an automated integration test using the same profile, run:
+For an automated integration test using the same profile, run this on macOS
+or Linux:
 
 ```sh
 SNOWPARK_TEST_CONNECTION=snowpark_demo python -m pytest -q -m snowflake
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:SNOWPARK_TEST_CONNECTION = "snowpark_demo"
+python -m pytest -q -m snowflake
+Remove-Item Env:SNOWPARK_TEST_CONNECTION
 ```
 
 The test creates two uniquely named tables in the profile's scratch schema
