@@ -1,89 +1,75 @@
 # Dagster Snowpark IOManager
 
-A small reference project that materializes Dagster assets as Snowpark Python
-tables and loads those tables into downstream assets as Snowpark DataFrames.
-The local demo and default test suite run offline with Snowpark Local Testing.
-The live demo and opt-in integration test use a named Snowflake connection.
+A reference implementation of a Dagster IOManager that persists Snowpark
+DataFrames as tables and loads them into downstream assets. Run the demo
+offline with Snowpark Local Testing or connect to a Snowflake scratch schema.
 
-## Quick start
+![Dagster lineage from people to selected_people, with both assets materialized and the downstream check passed](docs/images/asset-lineage.png)
 
-From the repository root, use an active Python 3.12 environment.
-
-```sh
-python -m pip install -e '.[dev]'
-python -m examples.local_pipeline
-python -m pytest -q
-```
-
-If Make is available, use `make install`, `make demo`, and `make test` for the
-same commands. The Makefile uses `.venv/bin/python` when available, or
-`python` from your active environment.
-
-The demo materializes `PEOPLE` and `SELECTED_PEOPLE`. An asset check reads both
-tables before resource teardown and verifies that the first contains Alice,
-Bob, and Carol, and the second contains Bob and Carol.
-
-## Dagster UI
-
-From the repository root, activate the Python environment where you installed
-`.[dev]`. This command is the same on macOS, Windows, and Linux:
-
-```sh
-dagster dev -m examples.local_pipeline
-```
-
-Open [Dagster UI](http://localhost:3000), go to **Assets**, and open the
-asset graph. It shows `people` upstream of `selected_people`. Select both
-assets and choose **Materialize selected**. The local Snowpark tables exist
-only for that run, so launch both assets and their check together.
-
-After the run, open each asset's materialization event to see the
-`table_name` metadata. Open **Checks** on `selected_people` to see the
-`expected_table_rows` result and the rows it verified.
+*Dagster asset lineage after a successful materialization.*
 
 ## How it works
 
-Dagster's `snowpark_session` resource creates one local Snowpark session for
-the in-process run and closes it at teardown. The source asset uses that
-session to create its DataFrame. The custom `io_manager` overwrites each asset
-table through the DataFrame writer, records the table name in Dagster output
-metadata, and loads the upstream table through the same session.
+Each run shares one Snowpark session across both assets and the custom
+IOManager. The IOManager overwrites the output table, records its name in
+`table_name` metadata, and loads the upstream table for the downstream asset.
+It joins asset key components with underscores and uppercases the result.
+For example, `["sales", "orders"]` maps to `SALES_ORDERS`. Use keys that produce
+unique, valid unquoted Snowflake identifiers. `["sales_orders"]` maps to the
+same table as `["sales", "orders"]`.
 
-The manager joins asset key path components with underscores and uppercases
-the result. For example, `["sales", "orders"]` maps to `SALES_ORDERS`.
-Choose keys that produce valid unquoted Snowflake identifiers and unique table
-names. Keys such as `["sales_orders"]` and `["sales", "orders"]` collide.
-Local tables are scoped to the session and disappear at teardown.
+The IOManager supports unpartitioned assets and full-table overwrites.
+Incremental writes, schema evolution, transactions, dynamic database or
+schema routing, and other DataFrame types are outside its scope.
 
-See the [Dagster IOManager API](https://dagster.io/docs/api/dagster/io-managers)
-and [Snowpark Local Testing guide](https://docs.snowflake.com/en/developer-guide/snowpark/python/testing-locally).
+## Testing and Running Examples
 
-## Scope
+The unit tests, live Snowflake integration tests, Dagster asset
+materializations, and asset checks were manually validated on macOS, Windows,
+and Linux. GitHub Actions runs the default test suite on Ubuntu with Python
+3.12 and skips the live test.
 
-The manager supports unpartitioned Snowpark DataFrame assets and full-table
-overwrite. Partition handling, incremental writes, schema evolution,
-transactions, database or schema routing, raw SQL, and other DataFrame types
-are outside this example's scope. The local demo requires in-process execution
-and has no cross-run storage.
+### Install and run offline
 
-Tested on macOS with Python 3.12.13, Dagster 1.13.29 and 1.13.31, Snowpark Python 1.58.0,
-and pytest 9.2.0.
+From the repository root, activate a Python 3.12 environment and run:
 
-## Optional live Snowflake test
+```sh
+python -m pip install -e ".[dev]"
+python -m pytest -q -m "not snowflake"
+python -m examples.local_pipeline
+```
 
-In Snowsight, copy your account identifier and find your Snowflake login name.
-Use a dedicated scratch schema and a role with USAGE on its database, schema,
-and warehouse plus CREATE TABLE on the scratch schema. The demo overwrites
-`PEOPLE` and `SELECTED_PEOPLE` in that schema and leaves them there for inspection.
+The install includes Dagster, Snowpark's `localtest` extra, pytest, and a
+compatible `dagster-webserver` for the UI. If Make is available, use
+`make install`, `make demo`, and `make test`. The Makefile uses
+`.venv/bin/python` when present and otherwise uses `python` from your
+environment. `make test` runs the default pytest selection, which skips the
+live test unless `SNOWPARK_TEST_CONNECTION` is set.
 
-Add a named profile to your Snowflake connector's `connections.toml` outside
-the repo. On macOS the connector uses `~/.snowflake/connections.toml` if that
-directory exists. Otherwise it uses
-`~/Library/Application Support/snowflake/connections.toml`.
+The local demo materializes `PEOPLE` and `SELECTED_PEOPLE`. The first table
+contains Alice, Bob, and Carol, and the second contains Bob and Carol. A
+blocking check verifies both tables before the local session closes. Local
+tables disappear at the end of each run.
+
+### Configure a live Snowflake profile
+
+Keep `connections.toml` outside the repository. The Snowflake Python Connector
+uses `~/.snowflake/connections.toml` if that directory exists, or
+`connections.toml` in the directory specified by `SNOWFLAKE_HOME` if set.
+Otherwise, use the platform default. [Snowflake connection profile documentation](https://docs.snowflake.com/en/developer-guide/python-connector/python-connector-connect#connecting-using-the-connections-toml-file)
+
+| Platform | Default location |
+| --- | --- |
+| macOS | `~/Library/Application Support/snowflake/connections.toml` |
+| Linux | `~/.config/snowflake/connections.toml` (respects XDG configuration) |
+| Windows | `%LOCALAPPDATA%\snowflake\connections.toml` |
+
+Replace the placeholders with values for your account and use a dedicated
+scratch schema.
 
 ```toml
 [snowpark_demo]
-account = "ORG-ACCOUNT"
+account = "YOUR_ORG-YOUR_ACCOUNT"
 user = "YOUR_SNOWFLAKE_LOGIN_NAME"
 authenticator = "OAUTH_AUTHORIZATION_CODE"
 role = "YOUR_TEST_ROLE"
@@ -92,63 +78,92 @@ database = "YOUR_TEST_DATABASE"
 schema = "YOUR_SCRATCH_SCHEMA"
 ```
 
-For Snowsight's **Sign in with Google** (OIDC), the profile above uses
-Snowflake's built-in OAuth integration for local applications. Your account
-must allow this flow and the chosen role. If your organization uses Google
-Workspace as a SAML identity provider for Snowflake, use
-`authenticator = "externalbrowser"` instead.
-See [Snowflake OAuth for local applications](https://docs.snowflake.com/en/user-guide/oauth-local-applications)
-and [OIDC sign-in options](https://docs.snowflake.com/en/user-guide/admin-security-fed-auth-oidc).
+Use `OAUTH_AUTHORIZATION_CODE` when the account allows Snowflake OAuth for
+local applications, including supported OIDC sign-in options such as
+**Sign in with Google**. Use `externalbrowser` for configured SAML browser
+SSO. Other authentication methods can be configured in the profile as
+supported by the connector and your account policy. [Snowflake OAuth for local applications](https://docs.snowflake.com/en/user-guide/oauth-local-applications) · [OIDC sign-in options](https://docs.snowflake.com/en/user-guide/admin-security-fed-auth-oidc)
 
-After installation, run this from the repo root in your Python environment and
-complete sign-in in the browser.
+The profile role needs `USAGE` on the warehouse, database, and schema, plus
+`CREATE TABLE` on the scratch schema. Use a role that owns the demo tables
+if they already exist and are safe to replace. The live CLI and UI overwrite
+`PEOPLE` and `SELECTED_PEOPLE` and leave them in Snowflake for inspection.
+The integration test creates and drops its own uniquely named tables.
+
+### Run the live test or CLI example
+
+Set the variables in the shell where you run the commands. Use
+`SNOWPARK_TEST_CONNECTION` for pytest and `SNOWPARK_CONNECTION_NAME` for the
+live Dagster UI. Both values refer to the profile header in `connections.toml`.
+
+**Bash or Zsh**
+
+```bash
+export SNOWPARK_TEST_CONNECTION=snowpark_demo
+export SNOWPARK_CONNECTION_NAME=snowpark_demo
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:SNOWPARK_TEST_CONNECTION = "snowpark_demo"
+$env:SNOWPARK_CONNECTION_NAME = "snowpark_demo"
+```
+
+**Windows Command Prompt**
+
+```bat
+set "SNOWPARK_TEST_CONNECTION=snowpark_demo"
+set "SNOWPARK_CONNECTION_NAME=snowpark_demo"
+```
+
+Run the integration test from that shell:
+
+```sh
+python -m pytest -q -m snowflake
+```
+
+The live CLI example takes the profile name explicitly and requires the
+overwrite flag:
 
 ```sh
 python -m examples.live_pipeline snowpark_demo --overwrite-demo-tables
 ```
 
-A successful run materializes both
-assets through the custom IOManager, and reads back both tables to verify
-their rows.
+### Run the examples in Dagster UI
 
-To launch the live code location, stop the local dev server and set
-`SNOWPARK_CONNECTION_NAME` to your named profile before starting Dagster.
-Use a scratch schema because UI materialization overwrites the same two
-demo tables as the live CLI.
-
-On macOS and Linux:
+Start one code location at a time from the repository root. For the local
+example, run:
 
 ```sh
-export SNOWPARK_CONNECTION_NAME=snowpark_demo
+dagster dev -m examples.local_pipeline
+```
+
+For the live example, set `SNOWPARK_CONNECTION_NAME` in the same shell as
+shown above, then run:
+
+```sh
 dagster dev -m examples.live_pipeline
 ```
 
-On Windows PowerShell:
+1. Open [Dagster UI](http://localhost:3000) and go to **Assets**. Open the
+   asset graph to see how `people` feeds `selected_people`.
+2. Select both assets and choose **Materialize selected**. The local example
+   needs both assets and the check in the same run. For a live run, complete
+   browser sign-in if prompted.
+3. Open the run to inspect execution events and `table_name` metadata. On
+   `selected_people`, open **Checks** to see the `expected_table_rows` result
+   and the rows it verified.
 
-```powershell
-$env:SNOWPARK_CONNECTION_NAME = "snowpark_demo"
-dagster dev -m examples.live_pipeline
-```
+![Successful Dagster run for two assets, with execution events and a passing expected_table_rows check](docs/images/live-materialization.png)
 
-Follow the same steps in the UI to materialize both assets. If the connector
-prompts for OAuth sign-in, complete it in the browser when the run starts.
-Run Dagster on the machine where you can complete that sign-in.
+*Example Dagster run with both materializations and a passing row check.*
 
-For an automated integration test using the same profile, run this on macOS
-or Linux:
+### Troubleshooting
 
-```sh
-SNOWPARK_TEST_CONNECTION=snowpark_demo python -m pytest -q -m snowflake
-```
-
-On Windows PowerShell:
-
-```powershell
-$env:SNOWPARK_TEST_CONNECTION = "snowpark_demo"
-python -m pytest -q -m snowflake
-Remove-Item Env:SNOWPARK_TEST_CONNECTION
-```
-
-The test creates two uniquely named tables in the profile's scratch schema
-and drops them during teardown. Without `SNOWPARK_TEST_CONNECTION`, pytest
-skips the live test.
+| Symptom | What to check |
+| --- | --- |
+| `dagster` is missing or the webserver cannot start | Activate the Python 3.12 environment and rerun `python -m pip install -e ".[dev]"` from the repository root. |
+| The live test is skipped | Set `SNOWPARK_TEST_CONNECTION` in the same shell and run `python -m pytest -q -m snowflake`. |
+| The connection profile cannot be found | Check the file location and ensure the profile header matches the CLI argument or environment variable. For the live UI, restart `dagster dev` after changing the shell environment. |
+| A live run waits for browser authentication | Check for a sign-in tab on the machine running the command. Confirm that the profile's authenticator matches the account's enabled OAuth or SAML flow. |
